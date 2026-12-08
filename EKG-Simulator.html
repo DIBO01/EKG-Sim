@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EKG-Simulator</title>
+<meta name="claude:search" content="EKG-Simulator für das Rhythmustraining. Man wählt Herzrhythmen auf einem Monitor mit grüner Kurve, stellt die Frequenz ein und sieht optional die Reizleitung an einem Herzschema. Mit Trainingsmodus und Zeitlupe.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;background:#000;color:#e8eef0;font:15px system-ui,sans-serif}
+#mon{display:flex;gap:8px;align-items:center}
+#mon canvas{flex:1;min-width:0}
+#heart{width:320px}
+@media(max-width:700px){#mon{flex-direction:column}#mon canvas{flex:none}#heart{width:100%}}
+main{max-width:1300px;margin:auto;padding:10px}
+header{display:flex;justify-content:space-between;align-items:end;gap:8px}
+#name{font-size:18px;font-weight:600}
+#hr{font:700 56px system-ui;color:#3dff6e;font-variant-numeric:tabular-nums}
+canvas{display:block;width:100%;height:300px;border:1px solid #333}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}
+button,select,input{background:#1c2428;color:#e8eef0;border:1px solid #3a474d;border-radius:6px;padding:9px 11px;font:inherit}
+button[aria-pressed=true]{background:#3dff6e;color:#000}
+#shock{background:#f5b400;color:#000;font-weight:700}
+input[type=number]{width:70px}
+p{color:#9aa8ae;font-size:13px}
+</style></head><body><main>
+<header><div><div id="name"></div><div>Ableitung II, 25 mm/s</div></div><div id="hr">--</div></header>
+<div id="mon"><canvas id="c" aria-label="EKG-Kurve"></canvas>
+<div id="heart" hidden><svg viewBox="0 -15 300 305" style="display:block;width:100%;max-width:340px;margin:8px auto 0" role="img" aria-label="Schema der Reizleitung">
+<g fill="none" stroke-linecap="round">
+<path d="M72 -5V70M62 215L66 150" stroke="#46679c" stroke-width="26"/>
+<path d="M143 95V40C143 -12 215 -12 218 35V70M160 8L156 -10M185 4L189 -12" stroke="#b8444a" stroke-width="26"/>
+<path d="M175 120Q160 55 118 38M160 66Q205 38 252 48" stroke="#5877ad" stroke-width="22"/>
+<path d="M250 80L290 70M252 100L292 104" stroke="#b8444a" stroke-width="11"/></g>
+<g stroke="#d98c86" stroke-width="1.5" fill="#8e3b40">
+<path id="ra" d="M68 48C35 52 28 95 42 130Q75 148 140 130Q145 95 125 70Q100 42 68 48Z"/>
+<path id="la" d="M160 75Q205 52 245 70Q275 95 258 130Q210 145 150 130Q145 95 160 75Z"/>
+<path id="ve" d="M42 130Q90 118 145 130Q205 116 260 130C282 180 240 250 180 280Q160 290 140 275C85 250 38 190 42 130Z"/></g>
+<g fill="#3a1418" stroke="#c9766f">
+<path d="M70 62C47 70 45 100 54 120Q90 130 128 119Q130 85 108 68Q90 55 70 62Z"/>
+<path d="M168 84Q205 66 238 82Q258 100 247 119Q210 128 165 119Q157 100 168 84Z"/>
+<path d="M57 143Q95 132 135 143Q134 195 148 255C105 235 62 190 57 143Z"/>
+<path d="M165 143Q205 130 240 143C250 185 215 232 177 258Q170 200 165 143Z"/></g>
+<path d="M72 132l18 14 18-14 18 12M172 132l18 14 18-14 20 12" fill="none" stroke="#ead9c8" stroke-width="2"/>
+<g fill="none" stroke-width="5" stroke-linecap="round" stroke="#667">
+<path id="in" d="M80 65Q130 80 143 126M80 65Q70 115 143 130M80 65Q140 45 215 78" stroke-width="2"/>
+<path id="his" d="M147 132L153 165"/>
+<path id="br" d="M153 165Q145 215 160 258Q125 245 85 190M153 165Q172 215 170 258Q200 235 228 185"/></g>
+<circle id="sa" cx="80" cy="65" r="9" fill="#667"/><circle id="av" cx="145" cy="130" r="9" fill="#667"/>
+<circle id="fo" r="12" fill="#ff4d4d" opacity="0"/>
+<g fill="#9aa8ae" font-size="12"><text x="22" y="36">Sinusknoten</text><text x="165" y="134">AV-Knoten</text></g></svg>
+<p style="text-align:center">Gelb: Erregung, blau: Rückbildung, rot: Block oder Ersatz-/Störherd</p></div>
+</div>
+<div class="row" id="btns"></div>
+<div class="row">
+<label>Frequenz <input type="range" id="rate" min="25" max="220"> <output id="rv" style="display:inline-block;min-width:68px;font-variant-numeric:tabular-nums"></output></label>
+<button id="train" aria-pressed="false">Trainingsmodus</button>
+<button id="hb" aria-pressed="false">Reizleitung</button>
+<button id="slow" aria-pressed="false">Zeitlupe</button>
+<button id="snd" aria-pressed="false">Ton</button>
+<button id="frz" aria-pressed="false">Einfrieren</button>
+</div>
+<p>Die Tasten erzeugen berechnete Kurven für Trainingszwecke, keine Patientenaufnahmen. Nicht zur Diagnostik.</p>
+</main><script>
+const R={sinus:['Sinusrhythmus',75],brady:['Sinusbradykardie',40],tachy:['Sinustachykardie',130],
+afib:['Vorhofflimmern',110],flutter:['Vorhofflattern',75],svt:['SVT',190],av1:['AV-Block I°',40],
+wenck:['AV-Block II° Wenckebach',40],mob2:['AV-Block II° Mobitz II',40],b21:['AV-Block 2:1',40],av3:['AV-Block III° schmal',40],av3w:['AV-Block III° breit',40],ves:['Sinus mit VES',75],pace:['Schrittmacher VVI',70],
+vt:['Ventrikuläre Tachykardie',180],tdp:['Torsade de Pointes',220],pvt:['Polymorphe VT',200],stemi:['STEMI (inferior, Abl. II)',80],vfc:['Kammerflimmern grob',0],
+vff:['Kammerflimmern fein',0],asy:['Asystolie',0],pea:['PEA',50]};
+const $=i=>document.getElementById(i);
+let cur='sinus',ev=[],nextB=0,nextP=0,n=0,t=0,file=null,fileT=0,beats=[],ac,pauseUntil=0;
+const G=(x,a,m,s)=>a*Math.exp(-((x-m)**2)/(2*s*s));
+const rnd=a=>(Math.random()-.5)*a;
+// Wellenformen, x in Sekunden relativ zum Beginn
+const shape={
+p:x=>G(x,.15,.05,.022),
+x:(x,e)=>{const s=Math.sin(e.at*37),c=Math.sin(e.at*91);return G(x,.5+.8*s,.07,.032+.008*c)+G(x,-.7*c-.2*s,.17,.045)},
+m:x=>G(x,-.15,.025,.008)+G(x,1,.045,.009)+G(x,.27,.11,.035)+G(x,.26,.17,.05)+G(x,.34,.26,.05),
+e:x=>G(x,-.12,.04,.012)+G(x,.85,.085,.026)+G(x,.3,.13,.022)+G(x,-.15,.19,.03)+G(x,-.32,.37,.07),
+q:(x,e)=>{const k=Math.min(1.15,Math.sqrt(e.rr));return G(x,-.08,.025,.007)+G(x,1.1,.045,.009)+G(x,-.25,.068,.009)+G(x,.09,.2*k,.045)+G(x,.26,.275*k,.038)},
+w:x=>G(x,1.1,.08,.032)+G(x,-.75,.18,.038)+G(x,-.2,.31,.05),
+s:x=>G(x,.9,.004,.0015)+G(x,-.2,.04,.012)+G(x,-1,.09,.035)+G(x,.35,.3,.055)
+};
+const add=(k,at,rr)=>{ev.push({k,at,rr});if(k!='p')beats.push({at,done:false})};
+function schedule(){
+ const r=+$('rate').value,rr=60/(r||60),h=t+1.5;
+ if(['vt','tdp','vfc','vff','asy','flutter'].includes(cur)&&cur!='flutter')return;
+ if(cur.startsWith('av3')){while(nextP<h){add('p',nextP,rr);nextP+=60/88*(1+rnd(.03))}}
+ while(nextB<h){
+  const b=nextB;let d=rr*(1+rnd(['wenck','mob2','b21','av3','av3w'].includes(cur)?.008:.04));n++;
+  if(cur=='wenck'||cur=='mob2')d*=.75;if(cur=='b21')d*=.5;
+  if(['sinus','brady','tachy','pea'].includes(cur)){add('p',b,d);add('q',b+.14,d)}
+  else if(cur=='pvt'){d=rr*(.8+Math.random()*.4);add('x',b,d)}
+  else if(cur=='stemi'){add('p',b,d);add('m',b+.14,d)}
+  else if(cur=='afib'){d=rr*(.65+Math.random()*.7);add('q',b,d)}
+  else if(cur=='av1'){add('p',b,d);add('q',b+.3,d)}
+  else if(cur=='wenck'){add('p',b,d);const i=n%4;if(i<3)add('q',b+[.16,.25,.31][i],d)}
+  else if(cur=='av3')add('q',b,d);
+  else if(cur=='av3w')add('e',b,d);
+  else if(cur=='b21'){add('p',b,d);if(n%2)add('q',b+.18,d*2)}
+  else if(cur=='mob2'){add('p',b,d);if(n%4)add('q',b+.18,d)}
+  else if(cur=='pace')add('s',b,d);
+  else if(cur=='ves'){if(n%5==0){add('w',b-d*.35,d);d*=1}else{add('p',b,d);add('q',b+.14,d)}}
+  else add('q',b,d);
+  nextB+=d;
+ }
+}
+function sample(){
+ if(file){const i=Math.floor(fileT*file.fs)%file.d.length;return file.d[i]}
+ let v=rnd(.016)+.01*Math.sin(t*1.6);
+ if(t<pauseUntil)return v;
+ const f=+$('rate').value/60,T=2*Math.PI;
+ if(cur=='vt'){const x=(t*f)%1/f;v+=shape.w(x,0)+shape.w(x+1/f,0)}
+ else if(cur=='tdp')v+=Math.sin(T*f*t)*(.15+.95*Math.abs(Math.sin(T*.22*t)))*(Math.sin(T*.22*t)<0?-1:1);
+ else if(cur[0]=='v'&&cur[1]=='f'){const a=cur=='vfc'?1:.25;
+  v+=a*(.4*Math.sin(T*4.3*t+2*Math.sin(1.7*t))+.25*Math.sin(T*6.1*t+Math.sin(2.9*t))+.15*Math.sin(T*2.7*t))*(.8+.3*Math.sin(2.2*t))}
+ else if(cur=='asy')v+=.02*Math.sin(2*t);
+ else{
+  if(cur=='afib')v+=.045*Math.sin(T*6.3*t+Math.sin(7*t))+.03*Math.sin(T*8.7*t);
+  if(cur=='flutter'){const x=(t*5)%1;v+=x<.75?.12-.3*x/.75:-.18+.3*(x-.75)/.25}
+  for(const e of ev){const x=t-e.at;if(x>-.1&&x<.8)v+=shape[e.k](x,e)}
+ }
+ return v;
+}
+function reset(){$('rv').textContent=R[cur][1]?$('rate').value+'/min':'–';ev=[];beats=[];n=0;nextB=nextP=Math.max(t,pauseUntil)+.1}
+function show(){const tr=$('train').getAttribute('aria-pressed')=='true';
+ $('name').textContent=tr?'Trainingsmodus':file?'Aufnahme: '+file.name:R[cur][0];
+ document.querySelectorAll('#btns button').forEach(b=>b.setAttribute('aria-pressed',!tr&&!file&&b.dataset.k==cur))}
+function pick(k){cur=k;file=null;$('rate').disabled=!R[k][1]||['tdp','flutter'].includes(k);
+ $('rate').value=R[k][1]||60;reset();show()}
+$('train').onclick=()=>{$('train').setAttribute('aria-pressed',$('train').getAttribute('aria-pressed')!='true');show()};
+for(const k in R){const b=document.createElement('button');b.textContent=R[k][0];b.dataset.k=k;b.onclick=()=>pick(k);$('btns').append(b)}
+const c=$('c'),g=c.getContext('2d'),mm=4,speed=25*mm;
+let W,H,x=0,last=null,py=null;
+function grid(a,w){g.fillStyle='#000';g.fillRect(a,0,w,H);
+ for(let i=Math.floor(a/mm)*mm;i<a+w;i+=mm){if(i<a)continue;g.fillStyle=i%(5*mm)?'#14210f':'#2c4522';g.fillRect(i,0,1,H)}
+ for(let j=0;j<H;j+=mm){g.fillStyle=j%(5*mm)?'#14210f':'#2c4522';g.fillRect(a,j,w,1)}}
+function size(){const d=devicePixelRatio||1;W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0);grid(0,W);x=0;py=null}
+addEventListener('resize',size);
+function beep(){if(!ac||$('snd').getAttribute('aria-pressed')!='true')return;
+ const o=ac.createOscillator(),a=ac.createGain();o.frequency.value=880;a.gain.value=.08;o.connect(a).connect(ac.destination);o.start();o.stop(ac.currentTime+.07)}
+let marks=[],prevPhase=0;
+function frame(ms){
+ requestAnimationFrame(frame);
+ const dt=last===null?0:Math.min(.05,(ms-last)/1000);last=ms*1;
+ const k=$('slow').getAttribute('aria-pressed')=='true'?.25:1;
+ if($('frz').getAttribute('aria-pressed')=='true')return;
+ const steps=Math.ceil(dt*k*500);
+ for(let i=0;i<steps;i++){
+  const s=dt*k/steps;t+=s;fileT+=s;
+  if(!file){schedule();
+   if(cur=='vt'){const ph=(t*$('rate').value/60)%1;if(ph<prevPhase&&t>pauseUntil){marks.push(t);beep()}prevPhase=ph}
+   for(const b of beats)if(!b.done&&t>=b.at+.04){b.done=true;marks.push(t);beep()}}
+  const nx=x+speed*s,y=H*.6-sample()*10*mm;
+  grid(nx,14);
+  if(py!==null){g.strokeStyle='#3dff6e';g.lineWidth=1.8;g.beginPath();g.moveTo(x,py);g.lineTo(nx,y);g.stroke()}
+  x=nx;py=y;if(x>W){x=0;py=null;grid(0,14)}
+ }
+ drawHeart();
+ ev=ev.filter(e=>t-e.at<1);beats=beats.filter(b=>t-b.at<1);marks=marks.filter(m=>t-m<6);
+ const m=marks.slice(-6);
+ $('hr').textContent=file||cur=='pea'&&false?'--':m.length>1&&t-m[m.length-1]<3?Math.round(60*(m.length-1)/(m[m.length-1]-m[0])):cur=='asy'?'0':'--';
+}
+function drawHeart(){
+ if($('heart').hidden)return;
+ const Y='#ffd21f',B='#3b78c4',X='#ff4d4d',base='#8e3b40',off='#667';
+ const S={ra:base,la:base,ve:base,sa:off,av:off,his:off,br:off,in:off};let fo=null;
+ const inn=(x,a,b)=>x>=a&&x<b,av3=cur.startsWith('av3'),r=()=>Math.random()<.5?Y:base;
+ if(!file&&t>=pauseUntil){
+  if(cur=='vfc'||cur=='vff'){S.ve=r();fo=[70+Math.random()*160,150+Math.random()*80]}
+  else if(cur=='vt'||cur=='tdp'){const f=$('rate').value/60,x=(t*f)%1;fo=[cur=='tdp'?150+60*Math.sin(t*1.4):205,220];if(x<.45)S.ve=Y;else if(x<.75)S.ve=B}
+  else if(cur!='asy'){
+   if(cur=='afib'){S.ra=r();S.la=r()}
+   if(cur=='flutter'){const i=Math.floor(t*20)%4;S.ra=i<2?Y:base;S.la=i==1||i==2?Y:base;S.in=Y}
+   for(const e of ev){const x=t-e.at;
+    if(e.k=='p'){
+     if(inn(x,0,.04))S.sa=Y;
+     if(inn(x,.01,.09))S.ra=S.in=Y;if(inn(x,.04,.11))S.la=Y;
+     const q=!av3&&ev.find(o=>(o.k=='q'||o.k=='m')&&o.at>e.at&&o.at-e.at<.4);
+     if(q){if(inn(x,.05,q.at-e.at))S.av=Y}else if(inn(x,.06,.22))S.av=X;
+    }else if(e.k=='q'||e.k=='m'){
+     if(cur=='svt'&&inn(x,-.06,.02))S.av=S.ra=Y;
+     if(cur=='afib'&&inn(x,-.06,0))S.av=Y;
+     if(av3&&inn(x,-.05,.02))fo=[150,150];
+     if(inn(x,-.03,.02))S.his=Y;if(inn(x,0,.04))S.br=Y;
+     if(inn(x,.02,.09))S.ve=Y;if(inn(x,.09,.2)&&e.k=='m')S.ve=X;if(inn(x,.2,.34))S.ve=B;
+    }else{
+     if(inn(x,0,.08))fo=e.k=='s'?[130,240]:[cur=='pvt'?150+80*Math.sin(e.at*53):210,205];
+     if(inn(x,.03,.17))S.ve=Y;if(inn(x,.2,.4))S.ve=B;
+    }
+   }
+  }
+ }
+ for(const id in S)$(id).setAttribute(['his','br','in'].includes(id)?'stroke':'fill',S[id]);
+ $('fo').setAttribute('opacity',fo?.9:0);
+ if(fo){$('fo').setAttribute('cx',fo[0]);$('fo').setAttribute('cy',fo[1])}
+}
+$('hb').onclick=()=>{const on=$('heart').hidden;$('heart').hidden=!on;$('hb').setAttribute('aria-pressed',on);size()};
+$('slow').onclick=()=>$('slow').setAttribute('aria-pressed',$('slow').getAttribute('aria-pressed')!='true');
+$('rate').oninput=reset;
+for(const id of['snd','frz'])$(id).onclick=e=>{const b=e.target,on=b.getAttribute('aria-pressed')!='true';b.setAttribute('aria-pressed',on);if(id=='snd'){ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}};
+size();pick('sinus');requestAnimationFrame(frame);
+</script></body></html>
